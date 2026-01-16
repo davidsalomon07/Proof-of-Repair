@@ -11,7 +11,6 @@ const UserDashboard = () => {
   const [selectedItem, setSelectedItem] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // ESTADOS PARA DATOS REALES DE LA BD
   const [marketplaceOrders, setMarketplaceOrders] = useState([]); 
   const [myDevices, setMyDevices] = useState([]);
   const [totalCO2, setTotalCO2] = useState(0);
@@ -23,6 +22,17 @@ const UserDashboard = () => {
     id: localStorage.getItem('userId') 
   });
 
+  // FUNCIÓN AUXILIAR PARA LIMPIAR EL ID (Quita el objeto Hash)
+  const formatId = (id) => {
+    if (!id) return 'S/N';
+    // Si es un objeto o una cadena que empieza con { (JSON), lo limpiamos
+    const idString = String(id);
+    if (typeof id === 'object' || idString.includes('{')) {
+      return 'CERTIFICADO-ACTIVO';
+    }
+    return idString;
+  };
+
   useEffect(() => {
     const userId = localStorage.getItem('userId');
     if (!userId) {
@@ -30,39 +40,33 @@ const UserDashboard = () => {
         return;
     }
 
-    // --- FUNCIÓN MAESTRA PARA CARGAR DATOS ---
     const fetchDashboardData = async () => {
       try {
         setLoading(true);
 
-        // 1. CARGAR COMPRAS (Marketplace)
+        // 1. CARGAR COMPRAS
         const ordersRes = await fetch(`http://localhost:3000/api/market/orders/${userId}`);
         const ordersData = await ordersRes.json();
         const validOrders = Array.isArray(ordersData) ? ordersData : [];
         setMarketplaceOrders(validOrders);
 
-        // 2. CARGAR REPARACIONES (Desde BD, no localStorage)
-        // Nota: Asumimos que el backend tiene este endpoint. Si falla, usaremos un array vacío.
+        // 2. CARGAR REPARACIONES
         const repairsRes = await fetch(`http://localhost:3000/api/repairs/user/${userId}`);
         let repairsData = [];
         if (repairsRes.ok) {
             repairsData = await repairsRes.json();
         } 
         
-        // Si la respuesta es válida, la usamos
         const validRepairs = Array.isArray(repairsData) ? repairsData : [];
         setMyDevices(validRepairs);
 
-        // Guardamos el último ID para el QR
         if (validRepairs.length > 0) {
-            setLastDeviceId(validRepairs[0].device_id || validRepairs[0].id);
+            setLastDeviceId(validRepairs[0].external_device_id || validRepairs[0].id);
         }
 
-        // 3. CALCULAR CO2 TOTAL (Compras + Reparaciones)
-        const repairCO2 = validRepairs.reduce((acc, dev) => acc + (Number(dev.co2_saved) || 0), 0);
-        
-        // Estimación: 5kg por compra si no viene en la BD, o usamos un campo co2 si existe
-        const marketCO2 = validOrders.reduce((acc, order) => acc + (Number(order.co2) || 5), 0);
+        // 3. CÁLCULO DE CO2 TOTAL
+        const repairCO2 = validRepairs.reduce((acc, dev) => acc + (Number(dev.co2_saved_this_session) || 0), 0);
+        const marketCO2 = validOrders.reduce((acc, order) => acc + (Number(order.co2_saved) || 0), 0);
         
         setTotalCO2(repairCO2 + marketCO2);
 
@@ -99,47 +103,26 @@ const UserDashboard = () => {
       {selectedItem && (
         <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/60 backdrop-blur-sm p-6 animate-in fade-in duration-200">
           <div className="bg-white rounded-[40px] max-w-md w-full p-10 shadow-2xl relative">
-            <button 
-              onClick={() => setSelectedItem(null)}
-              className="absolute top-6 right-6 p-2 hover:bg-gray-100 rounded-full transition-colors"
-            >
-              <X size={20} />
-            </button>
-            
+            <button onClick={() => setSelectedItem(null)} className="absolute top-6 right-6 p-2 hover:bg-gray-100 rounded-full transition-colors"><X size={20} /></button>
             <div className="mb-6">
               <span className="text-[10px] font-black text-[#01c38e] uppercase tracking-widest block mb-2">Detalles del Activo</span>
               <h2 className="text-3xl font-black italic uppercase tracking-tighter leading-none">
-                {selectedItem.product_name || selectedItem.device_id || selectedItem.category || "Item Desconocido"}
+                {selectedItem.product_name || formatId(selectedItem.category) || "Dispositivo"}
               </h2>
             </div>
-
             <div className="space-y-4 mb-8">
               <div className="bg-gray-50 p-4 rounded-2xl">
                 <p className="text-[9px] font-bold text-gray-400 uppercase mb-1">Tipo de Registro</p>
-                <p className="font-bold text-sm uppercase">
-                   {selectedItem.product_name ? 'COMPRA MARKETPLACE' : 'REPARACIÓN CERTIFICADA'}
-                </p>
+                <p className="font-bold text-sm uppercase">{selectedItem.product_name ? 'COMPRA MARKETPLACE' : 'REPARACIÓN CERTIFICADA'}</p>
               </div>
               <div className="bg-[#01c38e]/10 p-4 rounded-2xl border border-[#01c38e]/20">
                 <p className="text-[9px] font-bold text-[#01c38e] uppercase mb-1">Impacto Ambiental</p>
                 <p className="font-black text-[#01c38e]">
-                  {selectedItem.co2_saved ? `+${selectedItem.co2_saved}KG CO2` : `+${selectedItem.co2 || 5}KG CO2`}
+                  +{selectedItem.co2_saved_this_session || selectedItem.co2_saved || 0}KG CO2
                 </p>
               </div>
-              {selectedItem.blockchain_hash && (
-                  <div className="bg-black/5 p-4 rounded-2xl overflow-hidden">
-                    <p className="text-[9px] font-bold text-gray-400 uppercase mb-1">Hash Transacción</p>
-                    <p className="font-mono text-[10px] truncate text-gray-600">{selectedItem.blockchain_hash}</p>
-                  </div>
-              )}
             </div>
-
-            <button 
-              onClick={() => setSelectedItem(null)}
-              className="w-full py-4 bg-black text-white rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-[#01c38e] hover:text-black transition-all"
-            >
-              Cerrar Detalles
-            </button>
+            <button onClick={() => setSelectedItem(null)} className="w-full py-4 bg-black text-white rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-[#01c38e] hover:text-black transition-all">Cerrar Detalles</button>
           </div>
         </div>
       )}
@@ -159,59 +142,40 @@ const UserDashboard = () => {
       )}
 
       <div className="max-w-7xl mx-auto">
-        {/* ENCABEZADO */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-16 gap-6">
           <div>
-            <h1 className="text-6xl font-black tracking-tighter mb-2 uppercase italic">
-              HOLA, <span className="text-[#01c38e]">{userData.display_name.split(' ')[0]}</span>
-            </h1>
-            <p className="text-gray-400 font-bold uppercase text-[10px] tracking-[0.3em]">
-              Protocolo de Reparación • {userData.role === 'tech' ? 'TÉCNICO NIVEL 1' : 'USUARIO ACTIVO'}
-            </p>
+            <h1 className="text-6xl font-black tracking-tighter mb-2 uppercase italic">HOLA, <span className="text-[#01c38e]">{userData.display_name.split(' ')[0]}</span></h1>
+            <p className="text-gray-400 font-bold uppercase text-[10px] tracking-[0.3em]">Protocolo de Reparación • {userData.role === 'tech' ? 'TÉCNICO NIVEL 1' : 'USUARIO ACTIVO'}</p>
           </div>
-
           <div className="flex gap-4">
-            <button onClick={handleLogout} className="border-2 border-black text-black px-6 py-4 rounded-full font-black text-[10px] tracking-widest flex items-center gap-2 hover:bg-black hover:text-white transition-all uppercase">
-              <LogOut size={16} /> Salir
-            </button>
-            <button onClick={() => navigate('/dashboard')} className="bg-[#01c38e] text-black px-8 py-4 rounded-full font-black text-[10px] tracking-widest flex items-center gap-2 hover:bg-black hover:text-white transition-all uppercase shadow-lg shadow-[#01c38e]/20">
-              <Plus size={18} /> Registrar Equipo
-            </button>
+            <button onClick={handleLogout} className="border-2 border-black text-black px-6 py-4 rounded-full font-black text-[10px] tracking-widest flex items-center gap-2 hover:bg-black hover:text-white transition-all uppercase"><LogOut size={16} /> Salir</button>
+            <button onClick={() => navigate('/dashboard')} className="bg-[#01c38e] text-black px-8 py-4 rounded-full font-black text-[10px] tracking-widest flex items-center gap-2 hover:bg-black hover:text-white transition-all uppercase shadow-lg shadow-[#01c38e]/20"><Plus size={18} /> Registrar Equipo</button>
           </div>
         </div>
 
         <div className="grid lg:grid-cols-3 gap-12">
           <div className="lg:col-span-2 space-y-12">
             
-            {/* SECCIÓN DISPOSITIVOS (DATA REAL DE BD) */}
             <section>
-              <h3 className="font-black text-xl tracking-tighter flex items-center gap-3 mb-8 italic">
-                <Smartphone className="text-[#01c38e]" /> MIS DISPOSITIVOS
-              </h3>
+              <h3 className="font-black text-xl tracking-tighter flex items-center gap-3 mb-8 italic"><Smartphone className="text-[#01c38e]" /> MIS DISPOSITIVOS</h3>
               <div className="grid gap-4">
                 {myDevices.length === 0 ? (
-                  <div className="p-16 border-2 border-dashed border-gray-100 rounded-[40px] text-center text-gray-300 font-black text-[10px] uppercase tracking-widest">
-                    No tienes reparaciones registradas
-                  </div>
+                  <div className="p-16 border-2 border-dashed border-gray-100 rounded-[40px] text-center text-gray-300 font-black text-[10px] uppercase tracking-widest">No tienes reparaciones registradas</div>
                 ) : (
                   myDevices.map((dev, index) => (
-                    <div 
-                      key={index} 
-                      onClick={() => setSelectedItem(dev)} 
-                      className="group flex items-center justify-between p-6 border-2 border-gray-50 rounded-[30px] hover:border-[#01c38e] transition-all cursor-pointer bg-white"
-                    >
+                    <div key={index} onClick={() => setSelectedItem(dev)} className="group flex items-center justify-between p-6 border-2 border-gray-50 rounded-[30px] hover:border-[#01c38e] transition-all cursor-pointer bg-white">
                       <div className="flex items-center gap-6">
                         <div className="w-16 h-16 bg-gray-50 rounded-2xl flex items-center justify-center text-gray-400 group-hover:text-[#01c38e] group-hover:bg-[#01c38e]/10 transition-all"><Smartphone /></div>
                         <div>
                           <h4 className="font-black text-lg italic uppercase">{dev.category || "Dispositivo"}</h4>
                           <p className="text-[9px] font-bold text-gray-400 uppercase tracking-widest">
-                            {new Date(dev.repair_date).toLocaleDateString()} • ID: {dev.device_id}
+                            {new Date(dev.repair_date).toLocaleDateString()} • ID: {formatId(dev.external_device_id)}
                           </p>
                         </div>
                       </div>
                       <div className="text-right">
                         <div className="text-[10px] font-black uppercase mb-1 text-[#01c38e] flex items-center gap-1 justify-end"><Award size={12}/> Verificado</div>
-                        <div className="font-mono text-sm font-bold italic">+{dev.co2_saved}kg CO2</div>
+                        <div className="font-mono text-sm font-bold italic">+{dev.co2_saved_this_session}kg CO2</div>
                       </div>
                     </div>
                   ))
@@ -219,11 +183,8 @@ const UserDashboard = () => {
               </div>
             </section>
             
-            {/* SECCIÓN HISTORIAL DE COMPRAS (DATA REAL DE BD) */}
             <section>
-              <h3 className="font-black text-xl tracking-tighter flex items-center gap-3 mb-8 italic">
-                <ShoppingBag className="text-[#01c38e]" /> HISTORIAL DE COMPRAS
-              </h3>
+              <h3 className="font-black text-xl tracking-tighter flex items-center gap-3 mb-8 italic"><ShoppingBag className="text-[#01c38e]" /> HISTORIAL DE COMPRAS</h3>
               <div className="grid gap-4">
                 {marketplaceOrders.length === 0 ? (
                   <div className="p-16 border-2 border-dashed border-gray-100 rounded-[40px] text-center text-gray-300 font-black text-[10px] uppercase tracking-widest">No hay pedidos registrados</div>
@@ -236,9 +197,8 @@ const UserDashboard = () => {
                           <div>
                             <span className="text-[10px] font-black text-[#01c38e] uppercase tracking-widest">ORDEN #{order.id}</span>
                             <h4 className="font-black text-md uppercase italic leading-none">{order.product_name}</h4>
-                            <p className="text-[9px] font-bold text-gray-400 uppercase mt-1 flex items-center gap-1">
-                               <Clock size={10}/> {new Date(order.purchase_date).toLocaleDateString()}
-                            </p>
+                            <p className="text-[9px] font-bold text-gray-400 uppercase mt-1 flex items-center gap-1"><Clock size={10}/> {new Date(order.purchase_date).toLocaleDateString()}</p>
+                            <p className="text-[9px] font-black text-[#01c38e] uppercase mt-1">Impacto: +{order.co2_saved}kg CO2</p>
                           </div>
                         </div>
                         <div className="text-right">
@@ -260,12 +220,7 @@ const UserDashboard = () => {
               <div className="text-7xl font-black tracking-tighter mb-4">
                 {totalCO2}<span className="text-xl ml-2 font-bold italic text-white/50">KG</span>
               </div>
-              <button 
-                onClick={() => lastDeviceId ? setShowQR(true) : alert("No hay dispositivos recientes para generar QR")}
-                className={`mt-8 flex items-center gap-2 p-4 rounded-2xl w-full justify-center font-black text-[10px] uppercase tracking-widest transition-all ${!lastDeviceId ? 'bg-black/20 cursor-not-allowed text-white/50' : 'bg-black text-white hover:bg-[#011c14] hover:scale-[1.02]'}`}
-              >
-                <Share2 size={16} /> Compartir Logro
-              </button>
+              <button onClick={() => lastDeviceId ? setShowQR(true) : alert("No hay dispositivos recientes para generar QR")} className={`mt-8 flex items-center gap-2 p-4 rounded-2xl w-full justify-center font-black text-[10px] uppercase tracking-widest transition-all ${!lastDeviceId ? 'bg-black/20 cursor-not-allowed text-white/50' : 'bg-black text-white hover:bg-[#011c14] hover:scale-[1.02]'}`}><Share2 size={16} /> Compartir Logro</button>
             </div>
           </div>
         </div>

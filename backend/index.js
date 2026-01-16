@@ -118,12 +118,14 @@ const startBlockchainListener = async () => {
     // USAMOS LA URL DIRECTA PARA EVITAR FALLOS DE .ENV
     const provider = new ethers.JsonRpcProvider("http://127.0.0.1:8545");
     
-    // VERIFICAR DIRECCIÓN DEL CONTRATO (Debe ser la de tu deploy)
-    const CONTRACT_ADDRESS = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
+    // VERIFICAR DIRECCIÓN DEL CONTRATO (Debe ser la de tu deploy)  *IMPORTANTE VERIFICAR SIEMPRE LA DIRECCIÓN*
+    const CONTRACT_ADDRESS = "0x5FC8d32690cc91D4c39d9d3abcBD16989F875707";
     const contractABI = require('./ProofOfRepair.json').abi;
     const contract = new ethers.Contract(CONTRACT_ADDRESS, contractABI, provider);
 
-    lastProcessedBlock = await provider.getBlockNumber();
+    // Antes: lastProcessedBlock = await provider.getBlockNumber();
+    lastProcessedBlock = 0; 
+    console.log(`🔗 Sincronización forzada: Buscando eventos desde el bloque 0`);
     console.log(`📡 Escuchando Contrato en: ${CONTRACT_ADDRESS}`);
     console.log(`🔗 Bloque inicial de escucha: ${lastProcessedBlock}`);
 

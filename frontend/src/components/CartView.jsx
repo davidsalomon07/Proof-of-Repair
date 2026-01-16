@@ -1,29 +1,65 @@
 import React, { useState } from 'react';
 import { Trash2, ArrowRight, ShoppingBag, Zap, ChevronLeft, CheckCircle, Leaf, FileText } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom'; // Añadimos useNavigate
+import { Link, useNavigate } from 'react-router-dom';
 
 const CartView = ({ cart, removeFromCart, onCompleteOrder }) => {
   const [isOrdered, setIsOrdered] = useState(false);
-  const navigate = useNavigate(); // Inicializamos el navegador
+  const navigate = useNavigate();
 
   const total = cart.reduce((acc, item) => acc + item.price, 0);
   const totalCO2 = cart.reduce((acc, item) => acc + item.co2, 0);
 
-  const handleCheckout = () => {
-    // 1. Preparamos el objeto del pedido con datos reales
-    const newOrder = {
-      id: `PoR-${Math.floor(1000 + Math.random() * 9000)}`, 
-      date: new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' }),
-      items: [...cart],
-      total: total,
-      totalCO2: totalCO2
-    };
+  // --- FUNCIÓN DE COMPRA ACTUALIZADA ---
+  const handleCheckout = async () => {
+    // 1. Obtener el ID directamente (como aparece en tu LocalStorage)
+    const userId = localStorage.getItem('userId');
+    
+    // Log de ayuda para verificar en consola
+    console.log("Sesión detectada para el usuario ID:", userId);
 
-    // 2. Enviamos el pedido al estado global en App.jsx
-    onCompleteOrder(newOrder);
+    if (!userId) {
+      alert("Debes iniciar sesión para finalizar la compra.");
+      navigate('/login');
+      return;
+    }
 
-    // 3. Activamos la vista de éxito interna
-    setIsOrdered(true);
+    try {
+      // 2. Guardar cada producto en la base de datos de PostgreSQL
+      for (const item of cart) {
+        const response = await fetch('http://localhost:3000/api/market/buy', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            userId: userId, 
+            productName: item.name,
+            price: item.price,
+            imageUrl: item.image
+          }),
+        });
+
+        if (!response.ok) {
+          throw new Error(`Error al procesar el producto: ${item.name}`);
+        }
+      }
+
+      // 3. Lógica visual de éxito
+      const newOrder = {
+        id: `PoR-${Math.floor(1000 + Math.random() * 9000)}`, 
+        date: new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' }),
+        items: [...cart],
+        total: total,
+        totalCO2: totalCO2
+      };
+
+      onCompleteOrder(newOrder); // Limpia el carrito
+      setIsOrdered(true); // Muestra pantalla de éxito
+
+    } catch (error) {
+      console.error("Error en el checkout:", error);
+      alert("Hubo un problema al guardar tu pedido. Por favor, intenta de nuevo.");
+    }
   };
 
   // 1. VISTA DE ÉXITO (CONFIRMACIÓN)
@@ -50,7 +86,6 @@ const CartView = ({ cart, removeFromCart, onCompleteOrder }) => {
             Ver mis Pedidos
           </Link>
           
-          {/* BOTÓN CLAVE: Redirige al Certificado pasando los datos por el estado */}
           <button 
             onClick={() => navigate('/certificate', { state: { totalCo2: totalCO2, itemsCount: cart.length } })}
             className="bg-[#01c38e] text-black px-12 py-5 rounded-full font-black text-[10px] uppercase tracking-widest flex items-center gap-2 hover:scale-105 transition-all shadow-xl shadow-[#01c38e]/20"
@@ -62,7 +97,7 @@ const CartView = ({ cart, removeFromCart, onCompleteOrder }) => {
     );
   }
 
-  // 2. VISTA DE CARRITO VACÍO (Sin cambios)
+  // 2. VISTA DE CARRITO VACÍO
   if (cart.length === 0) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center p-6 text-center">
@@ -77,7 +112,7 @@ const CartView = ({ cart, removeFromCart, onCompleteOrder }) => {
     );
   }
 
-  // 3. VISTA DEL CARRITO ACTIVO (Sin cambios)
+  // 3. VISTA DEL CARRITO ACTIVO
   return (
     <div className="min-h-screen bg-[#fafafa] p-8 lg:p-16 animate-in slide-in-from-bottom-4 duration-500">
       <div className="max-w-6xl mx-auto">

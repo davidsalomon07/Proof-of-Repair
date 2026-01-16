@@ -11,8 +11,8 @@ const RepairForm = () => {
   const [repairResult, setRepairResult] = useState(null);
   const navigate = useNavigate();
 
-  // DIRECCIÓN ACTUALIZADA DEL CONTRATO
-  const CONTRACT_ADDRESS = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
+  // DIRECCIÓN ACTUALIZADA DEL CONTRATO   *IMPORTANTE VERIFICAR SIEMPRE LA DIRECCIÓN*
+  const CONTRACT_ADDRESS = "0x5FC8d32690cc91D4c39d9d3abcBD16989F875707";
 
   const generateRandomVerificationCode = () => {
     const chars = '0123456789ABCDEF';

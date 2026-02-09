@@ -4,19 +4,18 @@ import { Link, useNavigate } from 'react-router-dom';
 
 const CartView = ({ cart, removeFromCart, onCompleteOrder }) => {
   const [isOrdered, setIsOrdered] = useState(false);
+  // 1. ESTADO NUEVO: Para recordar la orden aunque se vacíe el carrito
+  const [lastOrder, setLastOrder] = useState(null); 
+  
   const navigate = useNavigate();
 
   const total = cart.reduce((acc, item) => acc + item.price, 0);
   const totalCO2 = cart.reduce((acc, item) => acc + item.co2, 0);
 
-  // --- FUNCIÓN DE COMPRA ACTUALIZADA ---
+  // --- FUNCIÓN DE COMPRA ---
   const handleCheckout = async () => {
-    // 1. Obtener el ID directamente (como aparece en tu LocalStorage)
     const userId = localStorage.getItem('userId');
     
-    // Log de ayuda para verificar en consola
-    console.log("Sesión detectada para el usuario ID:", userId);
-
     if (!userId) {
       alert("Debes iniciar sesión para finalizar la compra.");
       navigate('/login');
@@ -24,13 +23,11 @@ const CartView = ({ cart, removeFromCart, onCompleteOrder }) => {
     }
 
     try {
-      // 2. Guardar cada producto en la base de datos de PostgreSQL
+      // Guardar en BD (PostgreSQL)
       for (const item of cart) {
-        const response = await fetch('http://localhost:3000/api/market/buy', {
+        await fetch('http://localhost:3000/api/market/buy', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             userId: userId, 
             productName: item.name,
@@ -38,32 +35,34 @@ const CartView = ({ cart, removeFromCart, onCompleteOrder }) => {
             imageUrl: item.image
           }),
         });
-
-        if (!response.ok) {
-          throw new Error(`Error al procesar el producto: ${item.name}`);
-        }
       }
 
-      // 3. Lógica visual de éxito
+      // Preparamos la orden final
       const newOrder = {
         id: `PoR-${Math.floor(1000 + Math.random() * 9000)}`, 
         date: new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' }),
-        items: [...cart],
+        items: [...cart], // Copia de los items
         total: total,
         totalCO2: totalCO2
       };
 
-      onCompleteOrder(newOrder); // Limpia el carrito
-      setIsOrdered(true); // Muestra pantalla de éxito
+      // 2. GUARDAMOS LA COPIA DE SEGURIDAD ANTES DE VACIAR
+      setLastOrder(newOrder);
+
+      // Limpia el carrito global (Esto hace que 'cart' se vuelva vacío)
+      onCompleteOrder(newOrder); 
+      
+      // Muestra pantalla de éxito
+      setIsOrdered(true); 
 
     } catch (error) {
       console.error("Error en el checkout:", error);
-      alert("Hubo un problema al guardar tu pedido. Por favor, intenta de nuevo.");
+      alert("Hubo un problema al guardar tu pedido.");
     }
   };
 
-  // 1. VISTA DE ÉXITO (CONFIRMACIÓN)
-  if (isOrdered) {
+  // --- VISTA DE ÉXITO (CONFIRMACIÓN) ---
+  if (isOrdered && lastOrder) { // Aseguramos que lastOrder exista
     return (
       <div className="min-h-[80vh] flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in duration-500">
         <div className="bg-[#01c38e]/10 p-10 rounded-[50px] mb-8 relative">
@@ -75,7 +74,7 @@ const CartView = ({ cart, removeFromCart, onCompleteOrder }) => {
         </h2>
         <p className="text-gray-500 font-bold text-lg mb-2">Gracias por elegir componentes recuperados.</p>
         <p className="text-gray-400 font-bold text-sm mb-12 max-w-sm">
-          Has evitado la emisión de <span className="text-black">{totalCO2}kg de CO2</span> a la atmósfera.
+          Has evitado la emisión de <span className="text-black">{lastOrder.totalCO2}kg de CO2</span> a la atmósfera.
         </p>
         
         <div className="flex flex-col md:flex-row gap-4">
@@ -86,8 +85,25 @@ const CartView = ({ cart, removeFromCart, onCompleteOrder }) => {
             Ver mis Pedidos
           </Link>
           
+          {/* BOTÓN CORREGIDO: USA lastOrder EN LUGAR DE cart */}
           <button 
-            onClick={() => navigate('/certificate', { state: { totalCo2: totalCO2, itemsCount: cart.length } })}
+            onClick={() => {
+              const currentUser = {
+                name: localStorage.getItem('userName') || "Cliente",
+                email: localStorage.getItem('userEmail') || "no-reply@proofofrepair.com"
+              };
+
+              navigate('/certificate', { 
+                state: { 
+                  // USAMOS LA COPIA DE SEGURIDAD (lastOrder)
+                  totalCo2: lastOrder.totalCO2, 
+                  itemsCount: lastOrder.items.length,
+                  cartItems: lastOrder.items,    // <--- AQUÍ ESTÁ LA CLAVE
+                  totalPrice: lastOrder.total,   // <--- Y AQUÍ
+                  user: currentUser
+                } 
+              });
+            }}
             className="bg-[#01c38e] text-black px-12 py-5 rounded-full font-black text-[10px] uppercase tracking-widest flex items-center gap-2 hover:scale-105 transition-all shadow-xl shadow-[#01c38e]/20"
           >
             <FileText size={14} /> Obtener Certificado de Impacto
@@ -97,7 +113,7 @@ const CartView = ({ cart, removeFromCart, onCompleteOrder }) => {
     );
   }
 
-  // 2. VISTA DE CARRITO VACÍO
+  // --- VISTA DE CARRITO VACÍO ---
   if (cart.length === 0) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center p-6 text-center">
@@ -112,7 +128,7 @@ const CartView = ({ cart, removeFromCart, onCompleteOrder }) => {
     );
   }
 
-  // 3. VISTA DEL CARRITO ACTIVO
+  // --- VISTA DEL CARRITO ACTIVO (No cambié nada aquí) ---
   return (
     <div className="min-h-screen bg-[#fafafa] p-8 lg:p-16 animate-in slide-in-from-bottom-4 duration-500">
       <div className="max-w-6xl mx-auto">

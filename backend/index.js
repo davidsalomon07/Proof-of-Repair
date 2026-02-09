@@ -23,7 +23,7 @@ const pool = new Pool({
   port: process.env.DB_PORT,
 });
 
-// --- TUS RUTAS ORIGINALES (SIN TOCAR NADA) ---
+// --- TUS RUTAS ORIGINALES ---
 
 app.post('/api/register', async (req, res) => {
   const { name, email, password, role } = req.body;
@@ -93,7 +93,6 @@ app.get('/api/verify/:id', async (req, res) => {
   }
 });
 
-// RUTA QUE NECESITA TU DASHBOARD
 app.get('/api/repairs/user/:userId', async (req, res) => {
     const { userId } = req.params;
     try {
@@ -106,7 +105,7 @@ app.get('/api/repairs/user/:userId', async (req, res) => {
 });
 
 // ======================================================
-// --- 🧠 CEREBRO: SINCRONIZACIÓN CON LOGS DE DIAGNÓSTICO ---
+// --- 🧠 CEREBRO: SINCRONIZACIÓN SILENCIOSA ---
 // ======================================================
 
 let lastProcessedBlock = 0;
@@ -118,43 +117,52 @@ const startBlockchainListener = async () => {
     // USAMOS LA URL DIRECTA PARA EVITAR FALLOS DE .ENV
     const provider = new ethers.JsonRpcProvider("http://127.0.0.1:8545");
     
-    // VERIFICAR DIRECCIÓN DEL CONTRATO (Debe ser la de tu deploy)  *IMPORTANTE VERIFICAR SIEMPRE LA DIRECCIÓN*
-    const CONTRACT_ADDRESS = "0x5FC8d32690cc91D4c39d9d3abcBD16989F875707";
-    const contractABI = require('./ProofOfRepair.json').abi;
+    // !!! IMPORTANTE: Verifica que esta sea la dirección de tu ÚLTIMO deploy !!!
+    const CONTRACT_ADDRESS = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
+    
+    // Cargar ABI
+    let contractABI;
+    try {
+        contractABI = require('./ProofOfRepair.json').abi;
+    } catch (e) {
+        console.error("❌ Error: No se encuentra ProofOfRepair.json en la carpeta backend.");
+        return;
+    }
+
     const contract = new ethers.Contract(CONTRACT_ADDRESS, contractABI, provider);
 
-    // Antes: lastProcessedBlock = await provider.getBlockNumber();
+    // Reiniciamos desde el bloque 0 para desarrollo
     lastProcessedBlock = 0; 
-    console.log(`🔗 Sincronización forzada: Buscando eventos desde el bloque 0`);
     console.log(`📡 Escuchando Contrato en: ${CONTRACT_ADDRESS}`);
-    console.log(`🔗 Bloque inicial de escucha: ${lastProcessedBlock}`);
+    console.log(`🔗 Modo Silencioso activado: Solo se mostrarán nuevos eventos.`);
 
     setInterval(async () => {
       try {
         const currentBlock = await provider.getBlockNumber();
         
-        // ESTE LOG TE DIRÁ SI EL BACKEND ESTÁ VIVO CADA 5 SEGUNDOS
-        console.log(`[${new Date().toLocaleTimeString()}] Bloque actual: ${currentBlock} | Buscando desde: ${lastProcessedBlock + 1}`);
-
+        // --- SECCIÓN MODIFICADA: LOG ELIMINADO ---
+        // Ya no imprimimos nada aquí si no hay cambios
+        
         if (currentBlock > lastProcessedBlock) {
-          console.log(`🚀 ¡Bloque nuevo detectado! Escaneando eventos...`);
+          console.log(`🚀 ¡Bloque nuevo detectado (${currentBlock})! Escaneando eventos...`);
           
           const events = await contract.queryFilter("RepairRegistered", lastProcessedBlock + 1, currentBlock);
           
-          if (events.length === 0) {
-              console.log("❓ No se encontraron eventos en este bloque. ¿Es correcta la dirección del contrato?");
+          if (events.length > 0) {
+             console.log(`🔎 Se encontraron ${events.length} eventos nuevos.`);
           }
 
           for (const event of events) {
             console.log(`⚡ ¡EVENTO CAPTURADO! Tx: ${event.transactionHash.substring(0,10)}...`);
             
             // MAPEO DE ARGUMENTOS (Solidity -> JS)
+            // event RepairRegistered(string deviceId, string category, string description, uint256 co2Saved, address technician, uint256 timestamp, string userId);
             const deviceId = event.args[0];   
             const category = event.args[1];   
             const description = event.args[2]; 
             const co2Saved = Number(event.args[3]);
             const technician = event.args[4];
-            // Argumento 5 es timestamp, el 6 es el userId (NUEVO)
+            // arg 5 es timestamp
             const userId = event.args[6]; 
             const txHash = event.transactionHash;
 
@@ -166,13 +174,17 @@ const startBlockchainListener = async () => {
               VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7)
             `;
 
-            await pool.query(insertQuery, [deviceId, category, description, co2Saved, technician, txHash, userId]);
-            console.log(`✅ Registro guardado exitosamente en PostgreSQL.`);
+            try {
+                await pool.query(insertQuery, [deviceId, category, description, co2Saved, technician, txHash, userId]);
+                console.log(`✅ Registro guardado exitosamente en PostgreSQL.`);
+            } catch (dbError) {
+                console.error("❌ Error guardando en BD:", dbError.message);
+            }
           }
           lastProcessedBlock = currentBlock;
         }
       } catch (pollError) {
-        console.error("⚠️ Error en el bucle de escucha:", pollError.message);
+        console.error("⚠️ Error en la escucha:", pollError.message);
       }
     }, 5000); 
 

@@ -15,6 +15,8 @@ const CartView = ({ cart, removeFromCart, onCompleteOrder }) => {
   // --- FUNCIÓN DE COMPRA ---
   const handleCheckout = async () => {
     const userId = localStorage.getItem('userId');
+    const userName = localStorage.getItem('userName');   // <--- RECUPERAR NOMBRE
+    const userEmail = localStorage.getItem('userEmail'); // <--- RECUPERAR EMAIL
     
     if (!userId) {
       alert("Debes iniciar sesión para finalizar la compra.");
@@ -30,6 +32,8 @@ const CartView = ({ cart, removeFromCart, onCompleteOrder }) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             userId: userId, 
+            userName: userName,   // <--- ENVIAMOS EL NOMBRE
+            userEmail: userEmail, // <--- ENVIAMOS EL EMAIL
             productName: item.name,
             price: item.price,
             imageUrl: item.image

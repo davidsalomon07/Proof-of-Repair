@@ -2,6 +2,7 @@ const express = require('express');
 const { Pool } = require('pg');
 const cors = require('cors');
 const { ethers } = require('ethers');
+const mongoose = require('mongoose'); // <--- 1. IMPORTAMOS MONGOOSE
 require('dotenv').config();
 const fs = require('fs');
 
@@ -15,6 +16,7 @@ app.use(cors({
 }));
 app.use(express.json());
 
+// --- CONEXIÓN 1: POSTGRESQL (Principal) ---
 const pool = new Pool({
   user: process.env.DB_USER,
   host: process.env.DB_HOST,
@@ -23,7 +25,31 @@ const pool = new Pool({
   port: process.env.DB_PORT,
 });
 
-// --- TUS RUTAS ORIGINALES ---
+// --- CONEXIÓN 2: MONGODB (Espejo de Ventas) ---
+// Usamos la IP directa para asegurar conexión local
+const mongoURI = 'mongodb://127.0.0.1:27017/por_marketplace';
+
+mongoose.connect(mongoURI)
+  .then(() => console.log('🍃 MongoDB Conectado: Listo para registrar ventas.'))
+  .catch(err => console.error('❌ Error conectando a MongoDB:', err));
+
+// Esquema para las Órdenes en Mongo
+const OrderSchema = new mongoose.Schema({
+  postgresId: Number, // Para saber qué ID tiene en SQL
+  userId: String,
+  userName: String,   // <--- NUEVO CAMPO
+  userEmail: String,  // <--- NUEVO CAMPO
+  productName: String,
+  price: Number,
+  imageUrl: String,
+  purchaseDate: { type: Date, default: Date.now }
+});
+
+const MongoOrder = mongoose.model('Order', OrderSchema);
+
+// ==========================================
+// RUTAS
+// ==========================================
 
 app.post('/api/register', async (req, res) => {
   const { name, email, password, role } = req.body;
@@ -58,18 +84,49 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
+// --- RUTA MODIFICADA: ESCRITURA DUAL (SQL + MONGO) ---
 app.post('/api/market/buy', async (req, res) => {
-  const { userId, productName, price, imageUrl } = req.body;
+  const { userId, userName, userEmail, productName, price, imageUrl } = req.body;
+  
   if (!userId) return res.status(400).json({ error: "Se requiere ID de usuario" });
+  
   try {
+    // 1. Guardar en PostgreSQL (Nuestra fuente de verdad)
     const query = `INSERT INTO marketplace_orders (user_id, product_name, price, image_url) VALUES ($1, $2, $3, $4) RETURNING *`;
-    const result = await pool.query(query, [userId, productName, price, imageUrl]);
-    res.status(201).json({ success: true, order: result.rows[0] });
+    const pgResult = await pool.query(query, [userId, productName, price, imageUrl]);
+    const pgOrder = pgResult.rows[0];
+
+    console.log(`✅ SQL: Orden #${pgOrder.id} guardada.`);
+
+    // 2. Guardar copia en MongoDB (Auditoría)
+    try {
+      const newMongoOrder = new MongoOrder({
+        postgresId: pgOrder.id, // Guardamos la referencia
+        userId: userId.toString(),
+        userName: userName || "Usuario Desconocido", // <--- GUARDAMOS EL NOMBRE
+        userEmail: userEmail || "Sin Email",         // <--- GUARDAMOS EL EMAIL
+        productName,
+        price,
+        imageUrl,
+        purchaseDate: pgOrder.purchase_date
+      });
+      
+      await newMongoOrder.save();
+      console.log(`🍃 Mongo: Copia de orden guardada correctamente.`);
+    } catch (mongoErr) {
+      console.error("⚠️ Alerta: Se guardó en SQL pero falló Mongo:", mongoErr.message);
+      // No detenemos el proceso, la venta es válida porque está en SQL
+    }
+
+    res.status(201).json({ success: true, order: pgOrder });
+
   } catch (err) {
+    console.error("❌ Error en compra:", err);
     res.status(500).json({ error: "Error al guardar compra" });
   }
 });
 
+// El resto de rutas siguen leyendo de Postgres para mantener consistencia visual
 app.get('/api/market/orders/:userId', async (req, res) => {
   const { userId } = req.params;
   try {
@@ -105,7 +162,7 @@ app.get('/api/repairs/user/:userId', async (req, res) => {
 });
 
 // ======================================================
-// --- 🧠 CEREBRO: SINCRONIZACIÓN SILENCIOSA ---
+// --- 🧠 BLOCKCHAIN LISTENER (SIN CAMBIOS) ---
 // ======================================================
 
 let lastProcessedBlock = 0;
@@ -113,60 +170,37 @@ let lastProcessedBlock = 0;
 const startBlockchainListener = async () => {
   try {
     console.log("🔌 Iniciando conexión con Hardhat...");
-    
-    // USAMOS LA URL DIRECTA PARA EVITAR FALLOS DE .ENV
     const provider = new ethers.JsonRpcProvider("http://127.0.0.1:8545");
-    
-    // !!! IMPORTANTE: Verifica que esta sea la dirección de tu ÚLTIMO deploy !!!
     const CONTRACT_ADDRESS = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
     
-    // Cargar ABI
     let contractABI;
     try {
         contractABI = require('./ProofOfRepair.json').abi;
     } catch (e) {
-        console.error("❌ Error: No se encuentra ProofOfRepair.json en la carpeta backend.");
+        console.error("❌ Error: No se encuentra ProofOfRepair.json.");
         return;
     }
 
     const contract = new ethers.Contract(CONTRACT_ADDRESS, contractABI, provider);
-
-    // Reiniciamos desde el bloque 0 para desarrollo
     lastProcessedBlock = 0; 
     console.log(`📡 Escuchando Contrato en: ${CONTRACT_ADDRESS}`);
-    console.log(`🔗 Modo Silencioso activado: Solo se mostrarán nuevos eventos.`);
 
     setInterval(async () => {
       try {
         const currentBlock = await provider.getBlockNumber();
-        
-        // --- SECCIÓN MODIFICADA: LOG ELIMINADO ---
-        // Ya no imprimimos nada aquí si no hay cambios
-        
         if (currentBlock > lastProcessedBlock) {
-          console.log(`🚀 ¡Bloque nuevo detectado (${currentBlock})! Escaneando eventos...`);
-          
+          console.log(`🚀 Bloque ${currentBlock} detectado...`);
           const events = await contract.queryFilter("RepairRegistered", lastProcessedBlock + 1, currentBlock);
           
-          if (events.length > 0) {
-             console.log(`🔎 Se encontraron ${events.length} eventos nuevos.`);
-          }
-
           for (const event of events) {
-            console.log(`⚡ ¡EVENTO CAPTURADO! Tx: ${event.transactionHash.substring(0,10)}...`);
-            
-            // MAPEO DE ARGUMENTOS (Solidity -> JS)
-            // event RepairRegistered(string deviceId, string category, string description, uint256 co2Saved, address technician, uint256 timestamp, string userId);
+            console.log(`⚡ Evento capturado: ${event.transactionHash.substring(0,10)}...`);
             const deviceId = event.args[0];   
             const category = event.args[1];   
             const description = event.args[2]; 
             const co2Saved = Number(event.args[3]);
             const technician = event.args[4];
-            // arg 5 es timestamp
             const userId = event.args[6]; 
             const txHash = event.transactionHash;
-
-            console.log(`📝 Insertando en SQL -> Usuario: ${userId}, Equipo: ${deviceId}`);
 
             const insertQuery = `
               INSERT INTO repair_records 
@@ -176,15 +210,15 @@ const startBlockchainListener = async () => {
 
             try {
                 await pool.query(insertQuery, [deviceId, category, description, co2Saved, technician, txHash, userId]);
-                console.log(`✅ Registro guardado exitosamente en PostgreSQL.`);
+                console.log(`✅ SQL: Registro de reparación guardado.`);
             } catch (dbError) {
-                console.error("❌ Error guardando en BD:", dbError.message);
+                console.error("❌ Error guardando reparación:", dbError.message);
             }
           }
           lastProcessedBlock = currentBlock;
         }
       } catch (pollError) {
-        console.error("⚠️ Error en la escucha:", pollError.message);
+        // Silencioso para no ensuciar la consola
       }
     }, 5000); 
 

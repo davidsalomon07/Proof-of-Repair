@@ -38,7 +38,7 @@ El sistema utiliza una **Persistencia Políglota** con escritura dual para las v
 2.  Crea la base de datos:
     ```sql
     CREATE DATABASE por_marketplace;
-    ```
+    
 3.  Ejecuta el script de inicialización (Tablas principales):
     ```sql
     -- Tabla de Usuarios
@@ -72,7 +72,7 @@ El sistema utiliza una **Persistencia Políglota** con escritura dual para las v
         repair_date TIMESTAMP,
         user_id INTEGER
     );
-    ```
+    
 
 ### B. MongoDB (NoSQL)
 1.  Abre **MongoDB Compass**.
@@ -86,21 +86,21 @@ El sistema utiliza una **Persistencia Políglota** con escritura dual para las v
 Es crucial iniciar la blockchain antes que el backend.
 
 1.  Abre una terminal y navega a la carpeta blockchain:
-    ```bash
+    
     cd blockchain
-    ```
+    
 2.  Instala las dependencias:
-    ```bash
+    
     npm install
-    ```
+    
 3.  Inicia el nodo local (Mantén esta terminal abierta):
-    ```bash
+    
     npx hardhat node
-    ```
+    
 4.  En **otra terminal**, despliega el contrato inteligente:
-    ```bash
+    
     npx hardhat run scripts/deploy.js --network localhost
-    ```
+    
     > ⚠️ **IMPORTANTE:** Copia la dirección del contrato que aparece en la consola (Ej: `0x5FbDB...`). Deberás pegarla en `backend/index.js` si cambió.
 
 ---
@@ -108,26 +108,26 @@ Es crucial iniciar la blockchain antes que el backend.
 ## 🚀 5. Instalación del Backend (API Server)
 
 1.  Navega a la carpeta del servidor:
-    ```bash
+    
     cd backend
-    ```
+    
 2.  Instala las dependencias:
-    ```bash
+    
     npm install
-    ```
+    
 3.  Crea un archivo `.env` en la raíz de `backend/` con tus credenciales:
-    ```env
+    
     PORT=3000
     DB_USER=postgres
     DB_PASSWORD=tu_contraseña_real
     DB_HOST=localhost
     DB_NAME=por_marketplace
     DB_PORT=5432
-    ```
+    
 4.  Inicia el servidor:
-    ```bash
+    
     node index.js
-    ```
+    
     ✅ Deberías ver en la consola:
     * `🚀 Servidor backend activo en puerto 3000`
     * `🍃 MongoDB Conectado`
@@ -138,17 +138,17 @@ Es crucial iniciar la blockchain antes que el backend.
 ## 🎨 6. Instalación del Frontend (Cliente)
 
 1.  Abre una nueva terminal y ve a la carpeta frontend:
-    ```bash
+    
     cd frontend
-    ```
+    
 2.  Instala las librerías:
-    ```bash
+    
     npm install
-    ```
+    
 3.  Ejecuta el entorno de desarrollo:
-    ```bash
+    
     npm run dev
-    ```
+
 4.  Abre tu navegador en: [http://localhost:5173](http://localhost:5173)
 
 ---
